@@ -19,6 +19,8 @@ DESCRIPTION_FROM_CISA_KEV = set()
 PRODUCT_FROM_CISA_KEV = set()
 CISA_KEV_FIELDS = set()
 NEWS = set()
+EUVD_ID = set()
+GHSA_ID = set()
 
 BASE_DIR = "."
 
@@ -177,7 +179,23 @@ for cve in news_cves:
     else:
         NEWS.add(cve)
 
-# Step 9: epss_files.txt
+# Step 9: euvd_cve_id_files.txt
+euvd_id_cves = extract_cves_from_txt("euvd_cve_id_files.txt")
+for cve in euvd_id_cves:
+    if check_cve_fields(cve) is None:
+        REBUILD.add(cve)
+    else:
+        EUVD_ID.add(cve)
+
+# Step 10: ghsa_cve_id_files.txt
+ghsa_id_cves = extract_cves_from_txt("ghsa_cve_id_files.txt")
+for cve in ghsa_id_cves:
+    if check_cve_fields(cve) is None:
+        REBUILD.add(cve)
+    else:
+        GHSA_ID.add(cve)
+
+# Step 11: epss_files.txt
 EPSS_HAS_CHANGED = False
 if os.path.exists("epss_files.txt"):
     with open("epss_files.txt", "r", encoding="utf-8") as f:
@@ -185,8 +203,7 @@ if os.path.exists("epss_files.txt"):
         if "epss_scores.csv" in content:
             EPSS_HAS_CHANGED = True
 
-
-# Step 10: update data
+# Step 12: update data
 
 print(f"REBUILD count: {len(REBUILD)}")
 
@@ -206,6 +223,9 @@ print(f"GITHUB_POCS count: {len(GITHUB_POCS)}")
 print(f"TOOLS_POCS count: {len(TOOLS_POCS)}")
 
 print(f"NEWS count: {len(NEWS)}")
+
+print(f"EUVD_ID count: {len(EUVD_ID)}")
+print(f"GHSA_ID count: {len(GHSA_ID)}")
 
 print(f"EPSS_HAS_CHANGED: {EPSS_HAS_CHANGED}")
 
@@ -248,6 +268,12 @@ for cve_id in TOOLS_POCS:
 
 for cve_id in NEWS:
     api_builder.news(get_cve_file_path(cve_id))
+
+for cve_id in EUVD_ID:
+    api_builder.euvd_id(get_cve_file_path(cve_id))
+
+for cve_id in GHSA_ID:
+    api_builder.ghsa_id(get_cve_file_path(cve_id))
 
 if EPSS_HAS_CHANGED:
     api_builder.fetch_and_process_daily_epss(".")
