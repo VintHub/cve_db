@@ -24,7 +24,7 @@ def process_single_cve(cve_id: str, output_parent_dir: str):
 
     try:
         local_repos_copy = "./repos"
-        local_news_dir = os.path.join(local_repos_copy, "cve_news", "cves")
+        local_news_dir = os.path.join(local_repos_copy, "cve_news")
         
         json_output = process_cve(
             cve_id,
