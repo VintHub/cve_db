@@ -804,6 +804,53 @@ def news(cve_source: CveSource, *, base_repos: str = DEFAULT_BASE_REPOS,
     _merge_news(ctx.data, extract_news(news_res))
     return _close_cve(ctx, save, output_path)
 
+def _update_external_id(
+    cve_source: CveSource,
+    field: str,
+    subdir: str,
+    *,
+    base_repos: str = DEFAULT_BASE_REPOS,
+    save: bool = True,
+    output_path: Optional[str] = None,
+) -> Optional[dict]:
+    ctx = _open_cve(cve_source)
+    if ctx is None:
+        return None
+    res = fetch_json(f"{base_repos}/{subdir}/{ctx.year}/{ctx.cve_id}.json")
+    ext_id = res.get(ctx.cve_id) if isinstance(res, dict) else None
+    if ext_id:
+        ctx.data[field] = ext_id
+    elif field not in ctx.data:
+        ctx.data[field] = "N/A"
+    return _close_cve(ctx, save, output_path)
+
+
+def euvd_id(
+    cve_source: CveSource,
+    *,
+    base_repos: str = DEFAULT_BASE_REPOS,
+    save: bool = True,
+    output_path: Optional[str] = None,
+) -> Optional[dict]:
+    """Populate `euvd_id` from the euvd_cve_id repo."""
+    return _update_external_id(
+        cve_source, "euvd_id", "euvd_cve_id",
+        base_repos=base_repos, save=save, output_path=output_path,
+    )
+
+
+def ghsa_id(
+    cve_source: CveSource,
+    *,
+    base_repos: str = DEFAULT_BASE_REPOS,
+    save: bool = True,
+    output_path: Optional[str] = None,
+) -> Optional[dict]:
+    """Populate `ghsa_id` from the ghsa_cve_id repo."""
+    return _update_external_id(
+        cve_source, "ghsa_id", "ghsa_cve_id",
+        base_repos=base_repos, save=save, output_path=output_path,
+    )
 
 def process_cve(
     cve_input: str, 
@@ -829,6 +876,8 @@ def process_cve(
     cve_project_res = fetch_json(f"{base_repos}/cvelistV5/cves/{year}/{id_prefix}/{cve_id}.json")
     all_pocs_res = fetch_json(f"{base_repos}/pocs/data_single/{year}/{cve_id}.json")
     news_res = fetch_json(f"{base_news}/cves/{year}/{cve_id}.json")
+    euvd_id_res = fetch_json(f"{base_repos}/euvd_cve_id/{year}/{cve_id}.json")
+    ghsa_id_res = fetch_json(f"{base_repos}/ghsa_cve_id/{year}/{cve_id}.json")
 
     kev_cols = parse_kev_csv(kev_res)
 
@@ -1361,8 +1410,14 @@ def process_cve(
     # News
     articles = extract_news(news_res)
 
+    # EUVD/GHSA IDs
+    euvd_id = euvd_id_res.get(cve_id) if isinstance(euvd_id_res, dict) else None
+    ghsa_id = ghsa_id_res.get(cve_id) if isinstance(ghsa_id_res, dict) else None
+
     result = {
         "cve_id": cve_id,
+        "euvd_id": euvd_id or "N/A",
+        "ghsa_id": ghsa_id or "N/A",
         "status": vuln_status,
         "published_date": {
             "nvd": nvd_pub_date,
