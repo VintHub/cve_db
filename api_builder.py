@@ -892,8 +892,9 @@ def process_cve(
                 has_poc_github = bool(poc_res and len(poc_res) > 0)
                 has_poc_single = bool(all_pocs_res and cve_id in all_pocs_res and len(all_pocs_res[cve_id]) > 0)
                 has_news = bool(news_res and len(news_res) > 0)
-                if not has_poc_github and not has_poc_single and not has_news:
-                    return json.dumps({"error": "CVE Data not found in NVD, CVEProject, RedHat VEX, GHSA, PoCs, or News"})
+                has_kev = bool(kev_cols)
+                if not (has_poc_github or has_poc_single or has_news or has_kev):
+                    return json.dumps({"error": "CVE Data not found in NVD, CVEProject, RedHat VEX, GHSA, PoCs, KEV or News"})
 
     cve = nvd_res.get('cve', {}) if nvd_res else {}
     
