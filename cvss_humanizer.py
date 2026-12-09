@@ -42,7 +42,7 @@ ATTACK_REQUIREMENTS = {
 PRIVILEGES = {
     "N": "No login is",
     "L": "An account with basic capabilities is",
-    "H": "An administrator account is",
+    "H": "A high-privilege account is",
 }
 
 AUTHENTICATION_V2 = {
@@ -286,12 +286,12 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
 
         if parts:
             impact = " ".join(
-                ("Successful exploitation can " if n == 0 else "It can also ") + p + "."
+                ("Exploitation can " if n == 0 else "It can also ") + p + "."
                 for n, p in enumerate(parts)
             )
         elif none_dims:
             names = [IMPACT_V3_NAMES[d] for d in ("C", "I", "A") if d in none_dims]
-            impact = f"Successful exploitation has no direct impact on {_join(names, 'or')}."
+            impact = f"Exploitation has no direct impact on {_join(names, 'or')}."
         else:
             impact = "The impact is unknown."
     else:
@@ -305,7 +305,7 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
                 items.append(table[code][c])
 
         if items:
-            impact = f"Successful exploitation can lead to {_join(items)}"
+            impact = f"Exploitation can lead to {_join(items)}"
             if none_names:
                 impact += f", with no effect on {_join(none_names, 'or')}"
             impact += "."
@@ -313,7 +313,7 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
             if family == "v3" and scope == "C":
                 impact += " Impact can also spread to separate systems beyond the vulnerable one."
         elif none_names:
-            impact = f"Successful exploitation has no direct impact on {_join(none_names, 'or')}."
+            impact = f"Exploitation has no direct impact on {_join(none_names, 'or')}."
         else:
             impact = "The impact is unknown."
 
