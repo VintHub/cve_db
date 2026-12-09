@@ -9,6 +9,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple, Union
 import gzip
 import csv
 import time
+from cvss_humanizer import humanize_cvss
 
 def capitalize(s: str) -> str:
     if not s:
@@ -324,11 +325,18 @@ def build_display_products(names: List[str], filter_junk: bool = True) -> str:
     return ", ".join(display) if display else "N/A"
 
 
+def remove_unset_cvss_metrics(vector: str) -> str:
+    """Split a vector on "/" and drop every part ending with ":X" (metric not defined)."""
+    if not vector:
+        return vector
+    return "/".join(p for p in vector.split("/") if not p.endswith(":X"))
+
+
 def add_cvss_entry(cvss_list: List[dict], source_name: str, cvss_data: dict,
                    seen_cisa_adp_vectors: Optional[set] = None,
                    skip_duplicates: bool = False) -> bool:
     """Append one normalised CVSS entry. Returns True if it was added."""
-    vec = cvss_data.get("vectorString")
+    vec = remove_unset_cvss_metrics(cvss_data.get("vectorString"))
     if not vec or vec in ("N/A", "Vector N/A"):
         return False
 
@@ -342,17 +350,42 @@ def add_cvss_entry(cvss_list: List[dict], source_name: str, cvss_data: dict,
         source_name = "NVD"
 
     new_data = {"version": cvss_data["version"],
-                "vectorString": cvss_data["vectorString"],
-                "baseScore": cvss_data["baseScore"]}
+                "vector": vec,
+                "score": cvss_data["baseScore"]}
     new_data["source"] = source_name
+    try:
+        text = humanize_cvss(vec)
+        new_data["as_text"] = {
+            "exploitability": text["exploitability"],
+            "impact": text["impact"],
+        }
+    except ValueError:
+        pass
 
     if skip_duplicates and any(
-        e.get("source") == source_name and e.get("vectorString") == vec
+        e.get("source") == source_name and e.get("vector") == vec
         and e.get("version") == new_data["version"] for e in cvss_list
     ):
         return False
     cvss_list.append(new_data)
     return True
+
+
+def cvss_entries_match(a: dict, b: dict) -> bool:
+    """True if two normalised CVSS entries are exactly the same score.
+    The source is deliberately ignored: this compares the CVSS data only."""
+    return a.get("version") == b.get("version") and a.get("vector") == b.get("vector")
+
+
+def drop_cna_entries_duplicated_by_nvd(cvss_list: List[dict]) -> None:
+    """In place: remove every "CVELIST (CNA)" entry that an NVD entry
+    ("NVD" or "NVD (...)") already has exactly, keeping the NVD one."""
+    nvd_entries = [e for e in cvss_list if str(e.get("source", "")).startswith("NVD")]
+    cvss_list[:] = [
+        e for e in cvss_list
+        if not (e.get("source") == "CVELIST (CNA)"
+                and any(cvss_entries_match(e, n) for n in nvd_entries))
+    ]
 
 
 def parse_kev_csv(kev_text: Optional[str]) -> Optional[List[str]]:
@@ -1040,6 +1073,8 @@ def process_cve(
                     data_copy["version"] = cvss_obj.get("version") or ("4.0" if am.get("cvssV4_0") else "3.1" if am.get("cvssV3_1") else "3.0" if am.get("cvssV3_0") else "2.0")
                     data_copy["baseSeverity"] = (cvss_obj.get("baseSeverity") or get_cvss_severity(cvss_obj.get("baseScore", 0))).upper()
                     add_cvss(f"CVELIST ({provider})", data_copy)
+
+    drop_cna_entries_duplicated_by_nvd(all_cvss)
 
     # Goal 4: ONLY check backups if NVD and CVELIST had absolutely no CVSS data
     if not all_cvss:
