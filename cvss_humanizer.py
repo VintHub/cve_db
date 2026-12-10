@@ -42,7 +42,7 @@ ATTACK_REQUIREMENTS = {
 PRIVILEGES = {
     "N": "No login is",
     "L": "An account with basic capabilities is",
-    "H": "A high-privilege account is",
+    "H": "An administrator account is",
 }
 
 AUTHENTICATION_V2 = {
@@ -250,8 +250,8 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
         exploitability += (" A malicious actor also needs " if n == 0 else " A malicious actor also needs ") + item + "."
 
     maturity = EXPLOIT_MATURITY[family].get(metrics.get("E", ""))
-    if maturity:
-        exploitability += f" Currently, {maturity}."
+    #if maturity:
+    #    exploitability += f" Currently, {maturity}."
 
     if family == "v4":
         vuln_items: list[str] = []
@@ -280,18 +280,18 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
         if vuln_items:
             parts.append(f"lead to {_join(vuln_items)} on the vulnerable system")
         if sub_items:
-            parts.append(f"lead to {_join(sub_items)} on other systems")
+            parts.append(f"lead to {_join(sub_items)} on other systems beyond the vulnerable one")
         if safety:
             parts.append(f"pose {V4_SAFETY['S']}")
 
         if parts:
             impact = " ".join(
-                ("Exploitation can " if n == 0 else "It can also ") + p + "."
+                ("Successful exploitation can " if n == 0 else "It can also ") + p + "."
                 for n, p in enumerate(parts)
             )
         elif none_dims:
             names = [IMPACT_V3_NAMES[d] for d in ("C", "I", "A") if d in none_dims]
-            impact = f"Exploitation has no direct impact on {_join(names, 'or')}."
+            impact = f"Successful exploitation has no direct impact on {_join(names, 'or')}."
         else:
             impact = "The impact is unknown."
     else:
@@ -305,15 +305,15 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
                 items.append(table[code][c])
 
         if items:
-            impact = f"Exploitation can lead to {_join(items)}"
+            impact = f"Successful exploitation can lead to {_join(items)}"
             if none_names:
                 impact += f", with no effect on {_join(none_names, 'or')}"
             impact += "."
             scope = metrics.get("MS") if metrics.get("MS") in ("U", "C") else metrics.get("S")
             if family == "v3" and scope == "C":
-                impact += " Impact can also spread to separate systems beyond the vulnerable one."
+                impact += " Impact can also spread to other systems beyond the vulnerable one."
         elif none_names:
-            impact = f"Exploitation has no direct impact on {_join(none_names, 'or')}."
+            impact = f"Successful exploitation has no direct impact on {_join(none_names, 'or')}."
         else:
             impact = "The impact is unknown."
 
