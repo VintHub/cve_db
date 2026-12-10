@@ -21,7 +21,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: |
+          # Add any pip requirements needed for api_builder.py and process_local.py
+          pip install requests urllib3 cvss
       
       - name: Fetch Changed Files via Timestamp
         env:
@@ -37,8 +48,8 @@ jobs:
             "lucacapacci/pocs"
             "lucacapacci/cisa_kev"
             "lucacapacci/epss"
-            "ghsa_cve_id"
-            "euvd_cve_id"
+            "lucacapacci/ghsa_cve_id"
+            "lucacapacci/euvd_cve_id"
           )
 
           # 1. Get last timestamp or default to 1 hour ago (ISO 8601 format)
