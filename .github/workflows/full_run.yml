@@ -32,7 +32,7 @@ jobs:
       - name: Install Dependencies
         run: |
           # Add any pip requirements needed for api_builder.py and process_local.py
-          pip install requests urllib3
+          pip install requests urllib3 cvss
 
       - name: Download and Extract Data Repositories
         run: |
