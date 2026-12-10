@@ -1125,7 +1125,6 @@ def process_cve(
                 best_metric = {"type": "Primary", "baseSeverity": data["baseSeverity"], "cvssData": data}
                 break
 
-    # (Around line 249 inside best_metric assignment)
     if not data:
         if not rh_vex_res:
             rh_vex_res = fetch_json(f"{base_rh}/{year}/{cve_id.lower()}.json")
