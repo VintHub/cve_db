@@ -169,6 +169,23 @@ def fetch_text(url: str, *, retries: int = 3, backoff: float = 0.5) -> Optional[
     except Exception:
         return None
 
+
+NVD_SOURCES_URL = "https://lucacapacci.github.io/nvd_meta/nvd_sources.json"
+
+
+def _load_nvd_sources(url: str = NVD_SOURCES_URL) -> Dict[str, str]:
+    payload = fetch_json(url)
+    if not isinstance(payload, dict):
+        return {}
+    return {
+        str(k).strip(): str(v).strip()
+        for k, v in payload.items()
+        if isinstance(k, str) and isinstance(v, str) and v.strip()
+    }
+
+
+NVD_SOURCE_MAP: Dict[str, str] = _load_nvd_sources()
+
 # =============================================================================
 # CVE ENRICHMENT
 # -----------------------------------------------------------------------------
@@ -332,6 +349,25 @@ def remove_unset_cvss_metrics(vector: str) -> str:
     return "/".join(p for p in vector.split("/") if not p.endswith(":X"))
 
 
+def resolve_nvd_source_name(source_name: str, source_map: Optional[Dict[str, str]] = None) -> str:
+    if not isinstance(source_name, str):
+        return source_name
+
+    match = re.fullmatch(r"NVD\s*\(([^)]+)\)", source_name.strip())
+    if not match:
+        return source_name
+
+    identifier = match.group(1).strip()
+    if identifier.lower() == "nvd@nist.gov":
+        return "NIST"
+
+    mapping = NVD_SOURCE_MAP if source_map is None else source_map
+    mapped_name = mapping.get(identifier)
+    if mapped_name:
+        return mapped_name
+    return source_name
+
+
 def add_cvss_entry(cvss_list: List[dict], source_name: str, cvss_data: dict,
                    seen_cisa_adp_vectors: Optional[set] = None,
                    skip_duplicates: bool = False) -> bool:
@@ -346,8 +382,8 @@ def add_cvss_entry(cvss_list: List[dict], source_name: str, cvss_data: dict,
                 return False
             seen_cisa_adp_vectors.add(vec)
         source_name = "CISA-ADP"
-    if source_name == "NVD (nvd@nist.gov)":
-        source_name = "NVD"
+    if source_name != "CISA-ADP":
+        source_name = resolve_nvd_source_name(source_name)
 
     new_data = {"version": cvss_data["version"],
                 "vector": vec,
@@ -380,7 +416,7 @@ def cvss_entries_match(a: dict, b: dict) -> bool:
 def drop_cna_entries_duplicated_by_nvd(cvss_list: List[dict]) -> None:
     """In place: remove every "CVELIST (CNA)" entry that an NVD entry
     ("NVD" or "NVD (...)") already has exactly, keeping the NVD one."""
-    nvd_entries = [e for e in cvss_list if str(e.get("source", "")).startswith("NVD")]
+    nvd_entries = [e for e in cvss_list if str(e.get("source", ""))]
     cvss_list[:] = [
         e for e in cvss_list
         if not (e.get("source") == "CVELIST (CNA)"
