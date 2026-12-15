@@ -1,4 +1,4 @@
-name: Sync JSON Files to Backblaze B2
+name: Sync all JSON Files to Backblaze B2
 
 on:
   workflow_dispatch:
