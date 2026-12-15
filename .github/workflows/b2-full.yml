@@ -14,18 +14,40 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y awscli
 
-      - name: Sync root and subdirectories JSON files to B2
+      - name: Sync JSON files to B2 (retry until complete)
+        timeout-minutes: 360
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
           AWS_DEFAULT_REGION: auto
+          AWS_RETRY_MODE: adaptive
+          AWS_MAX_ATTEMPTS: "10"
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
           B2_BUCKET: ${{ secrets.B2_BUCKET }}
         run: |
-          aws s3 sync . "s3://${B2_BUCKET}" \
-            --endpoint-url "${B2_ENDPOINT_URL}" \
-            --exclude "*" \
-            --exclude ".*" \
-            --exclude "*/.*" \
-            --include "*.json" \
-            --no-progress
+          aws configure set default.s3.max_concurrent_requests 4
+          aws configure set default.s3.max_queue_size 100
+
+          attempt=1
+          while true; do
+            echo "=== Sync attempt ${attempt} ==="
+            if aws s3 sync . "s3://${B2_BUCKET}" \
+              --endpoint-url "${B2_ENDPOINT_URL}" \
+              --size-only \
+              --exclude "*" \
+              --exclude ".*" \
+              --exclude "*/.*" \
+              --include "*.json" \
+              --no-progress; then
+              echo "Sync completed cleanly on attempt ${attempt}."
+              break
+            fi
+
+            sleep_sec=$((attempt * 5))
+            if [ "$sleep_sec" -gt 60 ]; then
+              sleep_sec=60
+            fi
+            echo "Sync hit errors (likely throttling). Retrying in ${sleep_sec}s..."
+            sleep "$sleep_sec"
+            attempt=$((attempt + 1))
+          done
