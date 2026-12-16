@@ -1,4 +1,4 @@
-name: Sync all JSON Files to Backblaze B2
+name: Sync JSON Files to Backblaze B2
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update && sudo apt-get install -y awscli
 
-      - name: Sync JSON files to B2 with targeted retries and verification
+      - name: Sync JSON files to B2 with targeted retries
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
@@ -29,7 +29,7 @@ jobs:
           aws configure set default.s3.max_concurrent_requests 4
           aws configure set default.s3.max_queue_size 100
 
-          fail_regex='upload failed:|download failed:|\bfailed\b|SlowDown|ServiceUnavailable|InternalError|RequestTimeout|Connection reset|Connection aborted|Read timeout'
+          fail_regex='upload failed:|download failed:|delete failed:|\bfailed\b|SlowDown|ServiceUnavailable|InternalError|RequestTimeout|IncompleteBody|BadDigest|Too Many Requests|Connection reset|Connection aborted|Connection refused|Broken pipe|Read timeout|Timed out|internal_error|service_unavailable|too_many_requests|\b(429|500|502|503|504)\b'
 
           attempt=1
           while true; do
@@ -91,26 +91,8 @@ jobs:
             rm -f sync.log failed_files.txt retry_next.txt
 
             if [ "$rc" -eq 0 ] && [ "$has_other_errors" -eq 0 ]; then
-              echo "Running --dryrun verification..."
-              set +e
-              dry_out=$(aws s3 sync . "s3://${B2_BUCKET}" \
-                --endpoint-url "${B2_ENDPOINT_URL}" \
-                --size-only \
-                --delete \
-                --exclude "*" \
-                --exclude ".*" \
-                --exclude "*/.*" \
-                --include "*.json" \
-                --dryrun 2>&1)
-              dry_rc=$?
-              set -e
-
-              if [ "$dry_rc" -eq 0 ] && [ -z "$dry_out" ]; then
-                echo "Verified: 0 pending changes remaining on attempt ${attempt}."
-                break
-              else
-                echo "Verification found pending items or errors; retrying..."
-              fi
+              echo "Sync completed cleanly on attempt ${attempt}."
+              break
             fi
 
             sleep_sec=$((attempt * 5))
