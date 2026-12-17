@@ -329,8 +329,32 @@ def normalize_product(vendor: str, product: str) -> Optional[str]:
         return capitalize(p)
     return f"{capitalize(v)} {capitalize(p)}".strip()
 
+def split_products(product: str) -> List[str]:
+    if not product:
+        return []
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in product:
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            item = "".join(buf).strip()
+            if item:
+                parts.append(item)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
 
-def build_display_products(names: List[str], filter_junk: bool = True) -> str:
+def build_display_products(names: List[str], filter_junk: bool = True) -> List[str]:
     product_map = {}
     for n in names:
         if n:
@@ -338,8 +362,7 @@ def build_display_products(names: List[str], filter_junk: bool = True) -> str:
     if filter_junk:
         for k in JUNK_PRODUCTS:
             product_map.pop(k, None)
-    display = sorted(product_map.values(), key=str.casefold)
-    return ", ".join(display) if display else "N/A"
+    return sorted(product_map.values(), key=str.casefold)
 
 
 def remove_unset_cvss_metrics(vector: str) -> str:
@@ -564,11 +587,16 @@ def _set_products(data: dict, names: List[str], only_if_missing: bool, filter_ju
         return
     if only_if_missing:
         current = data.get("products")
-        if current and not (isinstance(current, str) and current.strip() in ("", "N/A")):
+        is_missing = (
+            current is None
+            or current == []
+            or (isinstance(current, str) and current.strip() in ("", "N/A"))
+        )
+        if not is_missing:
             return
-    display = build_display_products(names, filter_junk)
-    if display != "N/A":
-        data["products"] = display
+    products = build_display_products(names, filter_junk)
+    if products:
+        data["products"] = products
 
 
 def _set_cvss(data: dict, source_name: str, entries: List[dict], only_if_missing: bool) -> None:
@@ -1010,11 +1038,14 @@ def process_cve(
         for a in cve_project_res["containers"]["cna"].get("affected", []):
             if a.get("product") == "n/a" and a.get("vendor") == "n/a":
                 continue
-            if a.get("vendor") or a.get("product"):
-                if a.get("packageName") and a.get("packageName", "").strip() != "":
-                    process_product(a.get("vendor", ""), f'{a.get("product", "")} ({a.get("packageName", "")})')
-                else:
-                    process_product(a.get("vendor", ""), a.get("product", ""))
+            vendor = a.get("vendor", "")
+            raw_product = a.get("product", "") or ""
+            pkg_name = (a.get("packageName") or "").strip()
+            product_items = split_products(raw_product) or ([""] if vendor else [])
+            for prod_item in product_items:
+                combined_prod = f"{prod_item} ({pkg_name})" if (pkg_name and prod_item) else (prod_item or pkg_name)
+                if vendor or combined_prod:
+                    process_product(vendor, combined_prod)
 
     if len(product_map) == 0 and "affected" in cve:
         for item in cve.get("affected", []):
@@ -1046,8 +1077,7 @@ def process_cve(
     if len(product_map) == 0:
         add_product(extract_kev_product(kev_cols))
 
-    display_products_list = sorted(list(product_map.values()), key=str.casefold)
-    display_products = ", ".join(display_products_list) if display_products_list else "N/A"
+    products_list = build_display_products(list(product_map.values()), filter_junk=False)
 
     # Raw Affected Data
     raw_affected = {}
@@ -1496,7 +1526,7 @@ def process_cve(
         },
         "title": cve_title or "N/A",
         "description": description,
-        "products": display_products,
+        "products": products_list,
         "affected": raw_affected,
         "cvss": all_cvss,
         "epss": epss_data,
