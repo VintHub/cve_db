@@ -10,6 +10,13 @@ import gzip
 import csv
 import time
 from cvss_humanizer import humanize_cvss
+from cvss import CVSS4
+
+def calculate_cvss4_score(vector: str) -> float:
+    c = CVSS4(vector)
+    # scores() returns a tuple (e.g., base/overall score first); verify the exact index
+    # against your pinned `cvss` version's tests.
+    return float(c.scores()[0])
 
 def capitalize(s: str) -> str:
     if not s:
@@ -490,7 +497,12 @@ def extract_ghsa_cvss(ghsa_res: Optional[dict]) -> List[dict]:
     for s in (ghsa_res or {}).get("severity") or []:
         vector = s.get("score") or "N/A"
         if vector.startswith("CVSS:"):
-            score = calculate_cvss3_base_score(vector) if vector.startswith("CVSS:3") else 0
+            if vector.startswith("CVSS:4"):
+                score = calculate_cvss4_score(vector)
+            elif vector.startswith("CVSS:3"):
+                score = calculate_cvss3_base_score(vector)
+            else:
+                score = 0
             entries.append({
                 "version": "4.0" if vector.startswith("CVSS:4") else "3.1",
                 "baseScore": score,
@@ -1213,9 +1225,7 @@ def process_cve(
         ghsa_cvss_version = "3.1"
         
         if vector.startswith("CVSS:4.0"):
-            # Without CVSS40.js it's hard to get exact cvss4 score, but we try to mock or leave 0 since no standard python built-in
-            # According to JS: try/catch. Let's leave score=0 for CVSS:4 fallback as it would fail JS CVSS40 missing
-            score = 0.0 # calculateCVSS4BaseScore not fully ported as it's complex JS lib 
+            score = calculate_cvss4_score(vector)
             sev = get_cvss_severity(score).upper()
             ghsa_cvss_version = "4.0"
         elif vector.startswith("CVSS:3"):
