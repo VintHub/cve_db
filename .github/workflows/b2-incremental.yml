@@ -1,0 +1,144 @@
+name: Incremental JSON Sync to B2
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository (shallow)
+        uses: actions/checkout@v4
+
+      - name: Install AWS CLI
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y awscli
+
+      - name: Find changed JSON files, deploy to B2, and commit timestamp
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_RETRY_MODE: adaptive
+          AWS_MAX_ATTEMPTS: "10"
+          B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+        run: |
+          set -euo pipefail
+
+          cleanup() {
+            rm -f files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt
+          }
+          trap cleanup EXIT
+          cleanup
+
+          LAST_TIMESTAMP=$(cat last_b2_sync_timestamp.txt 2>/dev/null || date -u -d "1 day ago" +"%Y-%m-%dT%H:%M:%SZ")
+          NEW_TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          git fetch --shallow-since="$LAST_TIMESTAMP" --quiet 2>/dev/null || true
+
+          git log --since="$LAST_TIMESTAMP" --diff-filter=AM --name-only --pretty=format: -- '*.json' \
+            | grep -vE '(^|/)\.' \
+            | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done \
+            | sort -u > files_to_deploy.txt
+
+          if [ -s files_to_deploy.txt ]; then
+            aws configure set default.s3.max_concurrent_requests 4
+            aws configure set default.s3.max_queue_size 100
+
+            fail_regex='upload failed:|download failed:|delete failed:|\bfailed\b|SlowDown|ServiceUnavailable|InternalError|RequestTimeout|IncompleteBody|BadDigest|Too Many Requests|Connection reset|Connection aborted|Connection refused|Broken pipe|Read timeout|Timed out|internal_error|service_unavailable|too_many_requests|\b(429|500|502|503|504)\b'
+
+            cp files_to_deploy.txt pending_deploy.txt
+
+            attempt=1
+            while [ -s pending_deploy.txt ]; do
+              echo "=== Incremental B2 deploy attempt ${attempt} ($(wc -l < pending_deploy.txt) file(s)) ==="
+              : > sync.log
+              : > failed_files.txt
+
+              set +e
+              while IFS= read -r rel_path; do
+                [ -z "$rel_path" ] && continue
+                [ -f "$rel_path" ] || continue
+
+                if ! aws s3 cp "$rel_path" "s3://${B2_BUCKET}/${rel_path}" \
+                  --endpoint-url "${B2_ENDPOINT_URL}" \
+                  --no-progress 2>&1 | tee -a sync.log; then
+                  echo "$rel_path" >> failed_files.txt
+                fi
+              done < pending_deploy.txt
+              rc=$?
+              set -e
+
+              sort -u failed_files.txt -o failed_files.txt
+
+              if [ -s failed_files.txt ]; then
+                echo "Retrying $(wc -l < failed_files.txt) failed file(s) individually..."
+                retry_pass=1
+                while [ -s failed_files.txt ]; do
+                  : > retry_next.txt
+                  while IFS= read -r rel_path; do
+                    [ -z "$rel_path" ] && continue
+                    [ -f "$rel_path" ] || continue
+
+                    if ! aws s3 cp "$rel_path" "s3://${B2_BUCKET}/${rel_path}" \
+                      --endpoint-url "${B2_ENDPOINT_URL}" \
+                      --no-progress 2>&1 | tee -a sync.log; then
+                      echo "$rel_path" >> retry_next.txt
+                    fi
+                  done < failed_files.txt
+
+                  mv retry_next.txt failed_files.txt
+                  if [ -s failed_files.txt ]; then
+                    sleep_sec=$((retry_pass * 5))
+                    [ "$sleep_sec" -gt 60 ] && sleep_sec=60
+                    echo "$(wc -l < failed_files.txt) file(s) still failing. Waiting ${sleep_sec}s before targeted retry..."
+                    sleep "$sleep_sec"
+                    retry_pass=$((retry_pass + 1))
+                  fi
+                done
+              fi
+
+              has_other_errors=0
+              if grep -qiE "$fail_regex" sync.log; then
+                has_other_errors=1
+              fi
+
+              awk -F'upload failed: | to s3://' '/upload failed:/ && $2 != "" {print $2}' sync.log \
+                | sed 's|^\./||' \
+                | sort -u > pending_deploy.txt
+
+              if [ "$rc" -eq 0 ] && [ "$has_other_errors" -eq 0 ] && [ ! -s pending_deploy.txt ]; then
+                echo "Incremental B2 deploy completed cleanly on attempt ${attempt}."
+                break
+              fi
+
+              sleep_sec=$((attempt * 5))
+              [ "$sleep_sec" -gt 60 ] && sleep_sec=60
+              echo "Attempt ${attempt} incomplete (exit=${rc}, errors=${has_other_errors}). Retrying in ${sleep_sec}s..."
+              sleep "$sleep_sec"
+              attempt=$((attempt + 1))
+            done
+          else
+            echo "No new or modified JSON files since $LAST_TIMESTAMP."
+          fi
+
+          echo "$NEW_TIMESTAMP" > last_b2_sync_timestamp.txt
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add last_b2_sync_timestamp.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync: Updated last_b2_sync_timestamp.txt after B2 deploy"
+            git pull --rebase --autostash origin HEAD
+            git push
+          else
+            echo "No timestamp changes to commit."
+          fi
