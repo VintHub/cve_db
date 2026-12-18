@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Checkout repository (shallow)
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install AWS CLI
@@ -19,8 +19,10 @@ jobs:
           set -euo pipefail
           sudo apt-get update && sudo apt-get install -y awscli
 
-      - name: Find changed JSON files, deploy to B2, and commit timestamp
+      - name: Get changed JSON files via GitHub API, deploy to B2, and commit timestamp
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_FULL: ${{ github.repository }}
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
           AWS_DEFAULT_REGION: auto
@@ -32,20 +34,48 @@ jobs:
           set -euo pipefail
 
           cleanup() {
-            rm -f files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt
+            rm -f changed_files.tmp files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt
           }
           trap cleanup EXIT
           cleanup
 
-          LAST_TIMESTAMP=$(cat last_b2_sync_timestamp.txt 2>/dev/null || date -u -d "1 day ago" +"%Y-%m-%dT%H:%M:%SZ")
+          LAST_TIMESTAMP=$(tr -d '[:space:]' < last_b2_sync_timestamp.txt 2>/dev/null || true)
+          if [ -z "$LAST_TIMESTAMP" ]; then
+            LAST_TIMESTAMP=$(date -u -d "1 day ago" +"%Y-%m-%dT%H:%M:%SZ")
+          fi
           NEW_TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
-          git fetch --shallow-since="$LAST_TIMESTAMP" --quiet 2>/dev/null || true
+          echo "Using LAST_TIMESTAMP=$LAST_TIMESTAMP"
+          echo "Querying GitHub API for $REPO_FULL"
 
-          git log --since="$LAST_TIMESTAMP" --diff-filter=AM --name-only --pretty=format: -- '*.json' \
-            | grep -vE '(^|/)\.' \
+          : > changed_files.tmp
+          PAGE=1
+          while true; do
+            COMMITS_JSON=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO_FULL/commits?since=${LAST_TIMESTAMP}&per_page=100&page=${PAGE}")
+
+            SHAS=$(echo "$COMMITS_JSON" | jq -r '.[].sha? // empty')
+            if [ -z "$SHAS" ]; then
+              break
+            fi
+
+            for SHA in $SHAS; do
+              curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO_FULL/commits/${SHA}" | \
+                jq -r '.files[]? | select(.status != "removed" and (.filename | endswith(".json"))) | .filename' \
+                >> changed_files.tmp
+            done
+
+            PAGE=$((PAGE + 1))
+          done
+
+          grep -vE '(^|/)\.' changed_files.tmp 2>/dev/null \
             | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done \
             | sort -u > files_to_deploy.txt
+
+          echo "Files queued: $(wc -l < files_to_deploy.txt)"
 
           if [ -s files_to_deploy.txt ]; then
             aws configure set default.s3.max_concurrent_requests 4
