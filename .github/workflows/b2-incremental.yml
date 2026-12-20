@@ -2,6 +2,7 @@ name: Incremental JSON Sync to B2
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: write
