@@ -21,3 +21,8 @@ jobs:
   deploy-to-b2:
     needs: wait-60s
     uses: ./.github/workflows/b2-incremental.yml
+    secrets:
+      B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+      B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+      B2_BUCKET: ${{ secrets.B2_BUCKET }}
