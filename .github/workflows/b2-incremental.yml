@@ -3,6 +3,15 @@ name: Incremental JSON Sync to B2
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      B2_KEY_ID:
+        required: true
+      B2_APPLICATION_KEY:
+        required: true
+      B2_ENDPOINT_URL:
+        required: true
+      B2_BUCKET:
+        required: true
 
 permissions:
   contents: write
