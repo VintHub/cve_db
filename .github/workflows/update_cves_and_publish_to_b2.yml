@@ -14,12 +14,14 @@ jobs:
 
   wait-60s:
     needs: update-cves
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - run: sleep 60
 
   deploy-to-b2:
     needs: wait-60s
+    if: always()
     uses: ./.github/workflows/b2-incremental.yml
     secrets:
       B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
