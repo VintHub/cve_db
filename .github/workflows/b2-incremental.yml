@@ -12,6 +12,8 @@ on:
         required: true
       B2_BUCKET:
         required: true
+      GH_API_TOKEN:
+        required: false
 
 permissions:
   contents: write
@@ -31,7 +33,7 @@ jobs:
 
       - name: Get changed JSON files via GitHub API, deploy to B2, and commit timestamp
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_API_TOKEN || github.token }}
           REPO_FULL: ${{ github.repository }}
           AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
@@ -46,6 +48,7 @@ jobs:
           cleanup() {
             rm -f changed_files.tmp files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt gh_body.tmp gh_hdr.tmp
           }
+          trap 'echo "FAILED at line ${LINENO}: ${BASH_COMMAND}" >&2; cleanup' ERR
           trap cleanup EXIT
           cleanup
 
