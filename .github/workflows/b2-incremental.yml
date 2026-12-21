@@ -119,8 +119,13 @@ jobs:
             PAGE=$((PAGE + 1))
           done
 
-          grep -vE '(^|/)\.' changed_files.tmp 2>/dev/null \
-            | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done \
+          echo "Raw changed JSON entries: $(wc -l < changed_files.tmp)"
+          { grep -vE '(^|/)\.' changed_files.tmp 2>/dev/null || true; } \
+            | while IFS= read -r f; do
+                if [ -f "$f" ]; then
+                  printf '%s\n' "$f"
+                fi
+              done \
             | sort -u > files_to_deploy.txt
 
           echo "Files queued: $(wc -l < files_to_deploy.txt)"
