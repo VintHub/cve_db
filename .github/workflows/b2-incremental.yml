@@ -44,10 +44,49 @@ jobs:
           set -euo pipefail
 
           cleanup() {
-            rm -f changed_files.tmp files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt
+            rm -f changed_files.tmp files_to_deploy.txt pending_deploy.txt sync.log failed_files.txt retry_next.txt gh_body.tmp gh_hdr.tmp
           }
           trap cleanup EXIT
           cleanup
+
+          curl_gh() {
+            local url="$1"
+            local attempt=1
+            local max_attempts=10
+            local status retry_after
+
+            while true; do
+              : > gh_body.tmp
+              : > gh_hdr.tmp
+              status=$(curl -sS -w '%{http_code}' -D gh_hdr.tmp \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                "https://api.github.com${url}" -o gh_body.tmp) || status="000"
+
+              if [ "$status" -ge 200 ] && [ "$status" -lt 300 ]; then
+                cat gh_body.tmp
+                return 0
+              fi
+
+              echo "GitHub API failed (HTTP ${status}, attempt ${attempt}/${max_attempts}): ${url}" >&2
+              head -c 500 gh_body.tmp >&2 || true
+              echo "" >&2
+
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                return 1
+              fi
+
+              retry_after=$(awk -F': ' 'tolower($1)=="retry-after"{gsub(/\r/,"",$2);print $2}' gh_hdr.tmp | tail -n1)
+              if [[ "$retry_after" =~ ^[0-9]+$ ]]; then
+                sleep "$retry_after"
+              else
+                sleep_sec=$((attempt * 5))
+                [ "$sleep_sec" -gt 60 ] && sleep_sec=60
+                sleep "$sleep_sec"
+              fi
+              attempt=$((attempt + 1))
+            done
+          }
 
           LAST_TIMESTAMP=$(tr -d '[:space:]' < last_b2_sync_timestamp.txt 2>/dev/null || true)
           if [ -z "$LAST_TIMESTAMP" ]; then
@@ -61,9 +100,7 @@ jobs:
           : > changed_files.tmp
           PAGE=1
           while true; do
-            COMMITS_JSON=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$REPO_FULL/commits?since=${LAST_TIMESTAMP}&per_page=100&page=${PAGE}")
+            COMMITS_JSON=$(curl_gh "/repos/$REPO_FULL/commits?since=${LAST_TIMESTAMP}&per_page=100&page=${PAGE}")
 
             SHAS=$(echo "$COMMITS_JSON" | jq -r '.[].sha? // empty')
             if [ -z "$SHAS" ]; then
@@ -71,9 +108,7 @@ jobs:
             fi
 
             for SHA in $SHAS; do
-              curl -sf -H "Authorization: Bearer $GH_TOKEN" \
-                -H "Accept: application/vnd.github+json" \
-                "https://api.github.com/repos/$REPO_FULL/commits/${SHA}" | \
+              curl_gh "/repos/$REPO_FULL/commits/${SHA}" | \
                 jq -r '.files[]? | select(.status != "removed" and (.filename | endswith(".json"))) | .filename' \
                 >> changed_files.tmp
             done
@@ -89,7 +124,7 @@ jobs:
 
           if [ -s files_to_deploy.txt ]; then
             aws configure set default.s3.max_concurrent_requests 4
-            aws configure set default.s3.max_queue_size 100
+            aws configure --remove-attribute default.s3.max_queue_size 2>/dev/null || true
 
             fail_regex='upload failed:|download failed:|delete failed:|\bfailed\b|SlowDown|ServiceUnavailable|InternalError|RequestTimeout|IncompleteBody|BadDigest|Too Many Requests|Connection reset|Connection aborted|Connection refused|Broken pipe|Read timeout|Timed out|internal_error|service_unavailable|too_many_requests|\b(429|500|502|503|504)\b'
 
