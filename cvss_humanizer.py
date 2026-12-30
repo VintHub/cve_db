@@ -42,7 +42,7 @@ ATTACK_REQUIREMENTS = {
 PRIVILEGES = {
     "N": "No login is",
     "L": "An account with basic capabilities is",
-    "H": "An administrator account is",
+    "H": "An account with high privileges is",
 }
 
 AUTHENTICATION_V2 = {
@@ -307,7 +307,7 @@ def humanize_cvss(vector_string: str) -> dict[str, str]:
         if items:
             impact = f"Exploitation can lead to {_join(items)}"
             if none_names:
-                impact += f", with no effect on {_join(none_names, 'or')}"
+                impact += f", with no impact on {_join(none_names, 'or')}"
             impact += "."
             scope = metrics.get("MS") if metrics.get("MS") in ("U", "C") else metrics.get("S")
             if family == "v3" and scope == "C":
