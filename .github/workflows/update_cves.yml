@@ -43,7 +43,7 @@ jobs:
             "VintHub/cve_news"
             "lucacapacci/PoC-in-GitHub"
             "lucacapacci/ghsa_cve"
-            "lucacapacci/redhat_vex"
+            "lucacapacci/redhat_vex_feed"
             "lucacapacci/pocs"
             "lucacapacci/cisa_kev"
             "lucacapacci/epss"
